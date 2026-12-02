@@ -293,6 +293,7 @@ def cmd_pack(args: argparse.Namespace) -> int:
                 "-s", "0x1000",
                 "-n",
                 "-p",
+                "-m", "none",
                 "-d", root_dir,
                 "-o", jffs2_path,
             ],
