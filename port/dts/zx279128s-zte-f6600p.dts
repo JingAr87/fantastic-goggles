@@ -261,6 +261,10 @@
 /* USB 2.0 / 3.0 host (dwc3 @ 0x09100000, GIC SPI 50 / IRQ 82) */
 &usb {
 	status = "okay";
+	snps,usb2-lpm-disable;
+	snps,dis_u2_susphy_quirk;
+	snps,dis_u3_susphy_quirk;
+	snps,dis_enblslpm_quirk;
 };
 
 &mdio {
