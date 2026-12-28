@@ -74,8 +74,14 @@ platform_do_upgrade() {
 		dd if="$img" bs=131072 count=40 2>/dev/null | mtd write - kernel
 
 		echo "f6600p-upgrade: erasing & writing rootfs ($rootfs_blocks x 128 KiB) to mtd 'rootfs'..."
-		dd if="$img" bs=131072 skip=40 count="$rootfs_blocks" 2>/dev/null | \
-			mtd -e rootfs write - rootfs
+		if [ -n "$UPGRADE_BACKUP" ] && [ -f "$UPGRADE_BACKUP" ]; then
+			echo "f6600p-upgrade: preserving config backup ($UPGRADE_BACKUP) in rootfs_data..."
+			dd if="$img" bs=131072 skip=40 count="$rootfs_blocks" 2>/dev/null | \
+				mtd -j "$UPGRADE_BACKUP" -e rootfs write - rootfs
+		else
+			dd if="$img" bs=131072 skip=40 count="$rootfs_blocks" 2>/dev/null | \
+				mtd -e rootfs write - rootfs
+		fi
 		;;
 	esac
 }

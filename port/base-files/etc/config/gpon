@@ -1,0 +1,7 @@
+config gpon 'global'
+	option enabled '0'
+	option bob_cal '/tagparam/bob_GN25L95_gpon.bin'
+	option gpon_sn 'auto'
+	option ploam_pwd ''
+	option tx_disable '1'
+	option led_control '1'

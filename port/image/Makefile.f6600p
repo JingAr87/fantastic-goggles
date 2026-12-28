@@ -22,6 +22,7 @@ define Device/zte_zxhn-f6600p
   KERNEL_INITRAMFS := kernel-bin | append-dtb | uImage-ramboot
   KERNEL := kernel-bin | append-dtb | uImage none
   DEVICE_PACKAGES := kmod-mt7915e kmod-mt7916-firmware \
+	kmod-i2c-zx279127 kmod-zx279128s-gpon \
 	kmod-nft-offload ubi-utils block-mount \
 	kmod-usb3 kmod-usb-dwc3 kmod-usb-dwc3-generic-plat kmod-usb-storage kmod-usb-ledtrig-usbport \
 	kmod-usb-net kmod-usb-net-cdc-ether kmod-usb-net-rndis kmod-usb-net-cdc-ncm \

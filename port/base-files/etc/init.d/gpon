@@ -1,0 +1,166 @@
+#!/bin/sh /etc/rc.common
+# Opt-in GPON BOSA-on-Board (Semtech GN25L95) & MAC service for ZTE ZXHN F6600P.
+# Disabled by default (uci set gpon.global.enabled=1 to opt in).
+
+START=96
+STOP=10
+
+PON_LED="/sys/class/leds/f6600p:green:pon"
+LOS_LED="/sys/class/leds/f6600p:red:los"
+LED_FLAG="/tmp/.f6600p_gpon_led_active"
+
+load_gpon_modules() {
+	modprobe i2c-zx279127 2>/dev/null || insmod i2c-zx279127 2>/dev/null
+	modprobe i2c-dev 2>/dev/null || insmod i2c-dev 2>/dev/null
+	modprobe zx279128s-gpon 2>/dev/null || insmod zx279128s-gpon 2>/dev/null
+}
+
+find_pon_sysfs() {
+	local pdir
+	for pdir in /sys/devices/platform/soc/920c0000.pon /sys/devices/platform/920c0000.pon /sys/devices/platform/soc/92000000.pon; do
+		[ -d "$pdir" ] && { echo "$pdir"; return 0; }
+	done
+	return 1
+}
+
+ensure_tagparam() {
+	[ -f "$1" ] && return 0
+	mkdir -p /tagparam
+	local mtd
+	mtd="$(awk -F: '/"tagparam"/ {gsub(/^mtd/,"",$1); print $1; exit}' /proc/mtd)"
+	[ -n "$mtd" ] && mount -t jffs2 -o ro "/dev/mtdblock${mtd}" /tagparam 2>/dev/null
+	[ -f "$1" ]
+}
+
+apply_gpon_identity() {
+	local pdir sn pwd
+	pdir="$(find_pon_sysfs)" || return 0
+
+	sn="$(uci -q get gpon.global.gpon_sn)"
+	if [ -z "$sn" ] || [ "$sn" = "auto" ]; then
+		if [ -r /tagparam/paramtag ]; then
+			local v4 s8
+			v4="$(dd if=/tagparam/paramtag bs=1 skip=170 count=4 2>/dev/null)"
+			s8="$(dd if=/tagparam/paramtag bs=1 skip=182 count=8 2>/dev/null)"
+			case "${v4}${s8}" in
+				ZTEG[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f])
+					sn="${v4}${s8}"
+					;;
+			esac
+		fi
+	fi
+	if [ -n "$sn" ] && [ -w "$pdir/serial" ]; then
+		echo "$sn" > "$pdir/serial" 2>/dev/null
+		logger -t gpon "Programmed GPON serial $sn"
+	fi
+
+	pwd="$(uci -q get gpon.global.ploam_pwd)"
+	if [ -n "$pwd" ] && [ -w "$pdir/ploam_pwd" ]; then
+		printf '%s' "$pwd" > "$pdir/ploam_pwd" 2>/dev/null
+	fi
+}
+
+update_gpon_leds() {
+	local led_en pdir st
+	led_en="$(uci -q get gpon.global.led_control)"
+	[ "$led_en" = "0" ] && return 0
+	pdir="$(find_pon_sysfs)" || return 0
+	st="$(cat "$pdir/state" 2>/dev/null)"
+	touch "$LED_FLAG"
+	case "$st" in
+		O5)
+			[ -d "$PON_LED" ] && { echo none > "$PON_LED/trigger"; echo 255 > "$PON_LED/brightness"; } 2>/dev/null
+			[ -d "$LOS_LED" ] && { echo none > "$LOS_LED/trigger"; echo 0 > "$LOS_LED/brightness"; } 2>/dev/null
+			;;
+		O2|O3|O4)
+			[ -d "$PON_LED" ] && { echo timer > "$PON_LED/trigger"; echo 250 > "$PON_LED/delay_on"; echo 250 > "$PON_LED/delay_off"; } 2>/dev/null
+			[ -d "$LOS_LED" ] && { echo none > "$LOS_LED/trigger"; echo 0 > "$LOS_LED/brightness"; } 2>/dev/null
+			;;
+		*)
+			[ -d "$PON_LED" ] && { echo none > "$PON_LED/trigger"; echo 0 > "$PON_LED/brightness"; } 2>/dev/null
+			[ -d "$LOS_LED" ] && { echo timer > "$LOS_LED/trigger"; echo 500 > "$LOS_LED/delay_on"; echo 500 > "$LOS_LED/delay_off"; } 2>/dev/null
+			;;
+	esac
+}
+
+start() {
+	local enabled cal tx_dis
+	enabled="$(uci -q get gpon.global.enabled)"
+	[ "$enabled" = "1" ] || return 0
+
+	cal="$(uci -q get gpon.global.bob_cal)"
+	[ -n "$cal" ] || cal="/tagparam/bob_GN25L95_gpon.bin"
+	tx_dis="$(uci -q get gpon.global.tx_disable)"
+	[ -n "$tx_dis" ] || tx_dis="1"
+
+	load_gpon_modules
+	[ -c /dev/i2c-0 ] || {
+		logger -t gpon "i2c-0 not available; cannot initialize BoB"
+		return 1
+	}
+
+	if ensure_tagparam "$cal"; then
+		f6600p-bob load "$cal" | logger -t gpon
+	else
+		logger -t gpon "BoB caldata $cal not found; skipping load (enforcing TX off)"
+		f6600p-bob tx-disable 1 | logger -t gpon
+	fi
+
+	apply_gpon_identity
+
+	local pdir
+	pdir="$(find_pon_sysfs)"
+	if [ -n "$pdir" ]; then
+		ip link set omci up 2>/dev/null
+		ip link set pon0 up 2>/dev/null
+		killall f6600p-omcid 2>/dev/null
+		if command -v f6600p-omcid >/dev/null 2>&1; then
+			local led_arg=""
+			[ "$(uci -q get gpon.global.led_control)" != "0" ] && led_arg="-L"
+			(f6600p-omcid -q $led_arg >/dev/null 2>&1 </dev/null &)
+		fi
+		[ -w "$pdir/irq_enable" ] && echo 1 > "$pdir/irq_enable" 2>/dev/null
+		if [ "$tx_dis" = "0" ]; then
+			f6600p-bob tx-disable 0 | logger -t gpon
+			[ -w "$pdir/tx_enable" ] && echo 1 > "$pdir/tx_enable" 2>/dev/null
+		else
+			[ -w "$pdir/tx_enable" ] && echo 0 > "$pdir/tx_enable" 2>/dev/null
+		fi
+	elif [ "$tx_dis" = "0" ]; then
+		f6600p-bob tx-disable 0 | logger -t gpon
+	fi
+
+	update_gpon_leds
+	# Background LED refresh once ranging reaches O5
+	(
+		for _ in 1 2 3 4 5 6; do
+			sleep 2
+			update_gpon_leds
+			[ -n "$pdir" ] && [ "$(cat "$pdir/state" 2>/dev/null)" = "O5" ] && break
+		done
+	) </dev/null >/dev/null 2>&1 &
+}
+
+stop() {
+	local pdir
+	pdir="$(find_pon_sysfs)"
+	killall f6600p-omcid 2>/dev/null
+	if [ -n "$pdir" ]; then
+		[ -w "$pdir/tx_enable" ] && echo 0 > "$pdir/tx_enable" 2>/dev/null
+		[ -w "$pdir/irq_enable" ] && echo 0 > "$pdir/irq_enable" 2>/dev/null
+	fi
+	ip link set pon0 down 2>/dev/null
+	ip link set omci down 2>/dev/null
+	if [ -c /dev/i2c-0 ] && command -v f6600p-bob >/dev/null 2>&1; then
+		f6600p-bob tx-disable 1 >/dev/null 2>&1
+	fi
+	rmmod zx279128s-gpon 2>/dev/null
+	rmmod i2c-dev 2>/dev/null
+	rmmod i2c-zx279127 2>/dev/null
+	if [ -f "$LED_FLAG" ]; then
+		rm -f "$LED_FLAG"
+		[ -d "$PON_LED" ] && { echo none > "$PON_LED/trigger"; echo 0 > "$PON_LED/brightness"; } 2>/dev/null
+		[ -d "$LOS_LED" ] && { echo none > "$LOS_LED/trigger"; echo 0 > "$LOS_LED/brightness"; } 2>/dev/null
+		/etc/init.d/led restart >/dev/null 2>&1 || true
+	fi
+}

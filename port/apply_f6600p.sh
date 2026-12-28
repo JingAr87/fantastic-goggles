@@ -24,10 +24,15 @@ cp "$HERE/base-files/etc/hotplug.d/firmware/11-mt76-caldata" "$BF/etc/hotplug.d/
 cp "$HERE/base-files/etc/board.d/01_leds" "$BF/etc/board.d/01_leds"
 cp "$HERE/base-files/etc/board.d/02_network" "$BF/etc/board.d/02_network"
 cp "$HERE/base-files/sbin/x3060z-fwslot" "$BF/sbin/x3060z-fwslot"
+mkdir -p "$BF/etc/config" "$BF/etc/init.d" "$BF/lib/upgrade"
+cp "$HERE/base-files/etc/config/gpon" "$BF/etc/config/gpon"
+cp "$HERE/base-files/etc/init.d/gpon" "$BF/etc/init.d/gpon"
+cp "$HERE/base-files/lib/upgrade/platform.sh" "$BF/lib/upgrade/platform.sh"
 chmod +x \
 	"$BF/etc/hotplug.d/firmware/11-mt76-caldata" \
 	"$BF/etc/board.d/01_leds" \
 	"$BF/etc/board.d/02_network" \
+	"$BF/etc/init.d/gpon" \
 	"$BF/sbin/x3060z-fwslot"
 
 echo "[3/4] Installing F6600P 0x168 firmware packer (tools/pack_f6600p.py)..."
