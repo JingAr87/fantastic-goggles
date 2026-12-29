@@ -94,8 +94,8 @@ static void update_leds_from_state(void)
 		return;
 	g_last_led_mode = mode;
 
-	/* On optical LOS/O1, invalidate MIB sync so OLT re-provisions T-CONT & GEM on replug */
-	if (mode == 0) {
+	/* On any drop out of O5 (O1/LOS or O2 deactivation), invalidate MIB sync so OLT re-provisions */
+	if (mode != 2) {
 		g_mib_sync = 0;
 		g_gem_cnt = 0;
 	}
