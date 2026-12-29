@@ -52,6 +52,7 @@
 #define ME_GEM_IWTP		266
 #define ME_GEM_PORT_CTP		268
 #define ME_PRIORITY_QUEUE	277
+#define ME_VEIP			329
 
 static volatile sig_atomic_t g_running = 1;
 static int g_verbose = 1;
@@ -60,6 +61,12 @@ static int g_tx_len = OMCI_FRAME_LEN;
 static int g_last_led_mode = -1; /* 0=LOS/O1, 1=ranging O2-O4, 2=O5 */
 static uint8_t g_mib_sync = 0;
 static int g_gem_cnt = 0;
+static int g_hgu_mode = 0;       /* 0=SFU (ME 11 PPTP ETH UNI), 1=HGU (ME 329 VEIP) */
+static int g_allow_reboot = 0;   /* 0=ignore OMCI_REBOOT, 1=ACK and reboot */
+static char g_hw_ver[15] = "V9.1.10";
+static char g_equip_id[21] = "F6600P";
+static char g_sw_ver0[15] = "V9.1.10";
+static char g_sw_ver1[15] = "V9.1.10";
 
 static void write_file_str(const char *path, const char *val)
 {
@@ -271,22 +278,60 @@ struct mib_rec {
 	uint8_t data[26];
 };
 
-static const struct mib_rec g_mib[] = {
+static const struct mib_rec g_mib_sfu[] = {
 	{ ME_ONU_G,        0x0000, 0x0000, { 0 } },
 	{ ME_ONU2_G,       0x0000, 0x0000, { 0 } },
+	{ ME_SW_IMAGE,     0x0000, 0x0000, { 0 } },
+	{ ME_SW_IMAGE,     0x0001, 0x0000, { 0 } },
 	{ ME_CARDHOLDER,   0x0101, 0x0000, { 0 } },
 	{ ME_CIRCUIT_PACK, 0x0101, 0x0000, { 0 } },
 	{ ME_PPTP_ETH_UNI, 0x0101, 0x0000, { 0 } },
+	{ ME_PPTP_ETH_UNI, 0x0102, 0x0000, { 0 } },
+	{ ME_PPTP_ETH_UNI, 0x0103, 0x0000, { 0 } },
+	{ ME_PPTP_ETH_UNI, 0x0104, 0x0000, { 0 } },
+	{ ME_ANI_G,        0x8001, 0x0000, { 0 } },
+	{ ME_TCONT,        0x8001, 0x8000, { 0x00, 0xff } },
+	{ ME_UNI_G,        0x0101, 0x0000, { 0 } },
+	{ ME_UNI_G,        0x0102, 0x0000, { 0 } },
+	{ ME_UNI_G,        0x0103, 0x0000, { 0 } },
+	{ ME_UNI_G,        0x0104, 0x0000, { 0 } },
+};
+
+static const struct mib_rec g_mib_hgu[] = {
+	{ ME_ONU_G,        0x0000, 0x0000, { 0 } },
+	{ ME_ONU2_G,       0x0000, 0x0000, { 0 } },
+	{ ME_SW_IMAGE,     0x0000, 0x0000, { 0 } },
+	{ ME_SW_IMAGE,     0x0001, 0x0000, { 0 } },
+	{ ME_CARDHOLDER,   0x0101, 0x0000, { 0 } },
+	{ ME_CIRCUIT_PACK, 0x0101, 0x0000, { 0 } },
+	{ ME_VEIP,         0x0101, 0x0000, { 0 } },
 	{ ME_ANI_G,        0x8001, 0x0000, { 0 } },
 	{ ME_TCONT,        0x8001, 0x8000, { 0x00, 0xff } },
 	{ ME_UNI_G,        0x0101, 0x0000, { 0 } },
 };
-#define MIB_COUNT (sizeof(g_mib) / sizeof(g_mib[0]))
+
+static const struct mib_rec *active_mib(size_t *cnt)
+{
+	if (g_hgu_mode) {
+		*cnt = sizeof(g_mib_hgu) / sizeof(g_mib_hgu[0]);
+		return g_mib_hgu;
+	}
+	*cnt = sizeof(g_mib_sfu) / sizeof(g_mib_sfu[0]);
+	return g_mib_sfu;
+}
+
+static void copy_padded(uint8_t *dst, const char *src, size_t len)
+{
+	size_t n = strlen(src);
+	if (n > len)
+		n = len;
+	memset(dst, 0, len);
+	memcpy(dst, src, n);
+}
 
 static void handle_get(uint16_t cls, uint16_t inst, uint16_t mask, uint8_t *out)
 {
 	uint8_t *p = out + 11;
-	(void)inst;
 
 	out[8] = 0x00; /* Success */
 	wr16(out + 9, mask);
@@ -296,9 +341,14 @@ static void handle_get(uint16_t cls, uint16_t inst, uint16_t mask, uint8_t *out)
 		if (mask & 0x8000)
 			*p++ = g_mib_sync;
 		break;
+	case ME_CARDHOLDER:
+	case ME_CIRCUIT_PACK:
+		if (mask & 0x8000) { *p++ = g_hgu_mode ? 48 : 47; }               /* Actual unit type: 48=VEIP, 47=10/100/1000T */
+		if (mask & 0x4000) { *p++ = g_hgu_mode ? 1 : 4; }                 /* Expected / Num ports */
+		break;
 	case ME_ONU_G:
 		if (mask & 0x8000) { memcpy(p, g_serial, 4); p += 4; }            /* Vendor ID */
-		if (mask & 0x4000) { memcpy(p, "V9.1.10\0\0\0\0\0\0\0", 14); p += 14; } /* Version */
+		if (mask & 0x4000) { copy_padded(p, g_hw_ver, 14); p += 14; }     /* Version */
 		if (mask & 0x2000) { memcpy(p, g_serial, 8); p += 8; }            /* Serial Number */
 		if (mask & 0x1000) { *p++ = 0; }                                  /* Traffic mgmt opt */
 		if (mask & 0x0400) { *p++ = 0; }                                  /* Battery backup */
@@ -306,7 +356,7 @@ static void handle_get(uint16_t cls, uint16_t inst, uint16_t mask, uint8_t *out)
 		if (mask & 0x0100) { *p++ = 0; }                                  /* Oper state */
 		break;
 	case ME_ONU2_G:
-		if (mask & 0x8000) { memcpy(p, "F6600P\0\0\0\0\0\0\0\0\0\0\0\0\0\0", 20); p += 20; }
+		if (mask & 0x8000) { copy_padded(p, g_equip_id, 20); p += 20; }   /* Equipment ID */
 		if (mask & 0x4000) { *p++ = 0x80; }                               /* OMCC version */
 		if (mask & 0x2000) { wr16(p, 0x0001); p += 2; }                   /* Vendor prod code */
 		if (mask & 0x1000) { *p++ = 1; }                                  /* Security cap */
@@ -317,13 +367,23 @@ static void handle_get(uint16_t cls, uint16_t inst, uint16_t mask, uint8_t *out)
 		if (mask & 0x0080) { wr16(p, 256); p += 2; }                      /* Total GEM ports */
 		break;
 	case ME_SW_IMAGE:
-		if (mask & 0x8000) { memcpy(p, "V9.1.10\0\0\0\0\0\0\0", 14); p += 14; }
+		if (mask & 0x8000) {
+			copy_padded(p, (inst == 0) ? g_sw_ver0 : g_sw_ver1, 14);
+			p += 14;
+		}
 		if (mask & 0x4000) { *p++ = (inst == 0) ? 1 : 0; }                /* Is committed */
 		if (mask & 0x2000) { *p++ = (inst == 0) ? 1 : 0; }                /* Is active */
 		if (mask & 0x1000) { *p++ = 1; }                                  /* Is valid */
 		break;
 	case ME_TCONT:
 		if (mask & 0x8000) { wr16(p, 0x00ff); p += 2; }
+		break;
+	case ME_VEIP:
+		if (mask & 0x8000) { *p++ = 0; }                                  /* Admin state: unlock */
+		if (mask & 0x4000) { *p++ = 0; }                                  /* Oper state: enabled */
+		if (mask & 0x2000) { memset(p, 0, 25); p += 25; }                 /* Interdomain name */
+		if (mask & 0x1000) { wr16(p, 0xffff); p += 2; }                   /* TCP/UDP ptr */
+		if (mask & 0x0800) { wr16(p, 0xffff); p += 2; }                   /* IANA port */
 		break;
 	default:
 		/* Zero-filled success response for any other ME */
@@ -372,17 +432,22 @@ static void handle_omci(int fd, const uint8_t *rx, ssize_t rxlen)
 		tx[8] = 0x00;
 		break;
 
-	case OMCI_MIB_UPLOAD:
-		wr16(tx + 8, (uint16_t)MIB_COUNT);
+	case OMCI_MIB_UPLOAD: {
+		size_t mib_cnt = 0;
+		active_mib(&mib_cnt);
+		wr16(tx + 8, (uint16_t)mib_cnt);
 		break;
+	}
 
 	case OMCI_MIB_UPLOAD_NEXT: {
 		uint16_t seq = rd16(rx + 8);
-		if (seq < MIB_COUNT) {
-			wr16(tx + 8, g_mib[seq].cls);
-			wr16(tx + 10, g_mib[seq].inst);
-			wr16(tx + 12, g_mib[seq].mask);
-			memcpy(tx + 14, g_mib[seq].data, sizeof(g_mib[seq].data));
+		size_t mib_cnt = 0;
+		const struct mib_rec *mib = active_mib(&mib_cnt);
+		if (seq < mib_cnt) {
+			wr16(tx + 8, mib[seq].cls);
+			wr16(tx + 10, mib[seq].inst);
+			wr16(tx + 12, mib[seq].mask);
+			memcpy(tx + 14, mib[seq].data, sizeof(mib[seq].data));
 		}
 		break;
 	}
@@ -434,6 +499,9 @@ static void handle_omci(int fd, const uint8_t *rx, ssize_t rxlen)
 		break;
 
 	case OMCI_REBOOT:
+		tx[8] = 0x00;
+		break;
+
 	case OMCI_GET_NEXT:
 	default:
 		tx[8] = 0x00;
@@ -450,6 +518,17 @@ static void handle_omci(int fd, const uint8_t *rx, ssize_t rxlen)
 
 	if (send(fd, tx, g_tx_len, 0) < 0)
 		fprintf(stderr, "f6600p-omcid: send failed: %s\n", strerror(errno));
+
+	if (action == OMCI_REBOOT && g_allow_reboot) {
+		if (g_verbose)
+			printf("OMCI: OLT requested reboot (cls=%u inst=0x%04x) -> rebooting...\n", cls, inst);
+		fflush(stdout);
+		if (fork() == 0) {
+			sleep(1);
+			execl("/sbin/reboot", "reboot", (char *)NULL);
+			_exit(0);
+		}
+	}
 }
 
 int main(int argc, char **argv)
@@ -465,10 +544,25 @@ int main(int argc, char **argv)
 			g_tx_len = 44;
 		else if (!strcmp(argv[i], "-L"))
 			g_led_ctrl = 1;
+		else if (!strcmp(argv[i], "-R"))
+			g_allow_reboot = 1;
+		else if (!strcmp(argv[i], "-m") && i + 1 < argc) {
+			i++;
+			g_hgu_mode = (!strcmp(argv[i], "hgu") || !strcmp(argv[i], "veip"));
+		} else if (!strcmp(argv[i], "-V") && i + 1 < argc) {
+			snprintf(g_hw_ver, sizeof(g_hw_ver), "%s", argv[++i]);
+		} else if (!strcmp(argv[i], "-E") && i + 1 < argc) {
+			snprintf(g_equip_id, sizeof(g_equip_id), "%s", argv[++i]);
+		} else if (!strcmp(argv[i], "-0") && i + 1 < argc) {
+			snprintf(g_sw_ver0, sizeof(g_sw_ver0), "%s", argv[++i]);
+		} else if (!strcmp(argv[i], "-1") && i + 1 < argc) {
+			snprintf(g_sw_ver1, sizeof(g_sw_ver1), "%s", argv[++i]);
+		}
 	}
 
 	signal(SIGINT, on_signal);
 	signal(SIGTERM, on_signal);
+	signal(SIGCHLD, SIG_IGN);
 
 	load_serial_from_sysfs();
 

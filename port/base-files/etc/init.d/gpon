@@ -115,9 +115,17 @@ start() {
 		ip link set pon0 up 2>/dev/null
 		killall f6600p-omcid 2>/dev/null
 		if command -v f6600p-omcid >/dev/null 2>&1; then
-			local led_arg=""
-			[ "$(uci -q get gpon.global.led_control)" != "0" ] && led_arg="-L"
-			(f6600p-omcid -q $led_arg >/dev/null 2>&1 </dev/null &)
+			local omci_mode omci_hw omci_eq omci_sw0 omci_sw1 omci_reb
+			omci_mode="$(uci -q get gpon.global.omci_mode || echo sfu)"
+			omci_hw="$(uci -q get gpon.global.omci_hw_ver || echo V9.1.10)"
+			omci_eq="$(uci -q get gpon.global.omci_equip_id || echo F6600P)"
+			omci_sw0="$(uci -q get gpon.global.omci_sw_ver0 || echo V9.1.10)"
+			omci_sw1="$(uci -q get gpon.global.omci_sw_ver1 || echo V9.1.10)"
+			omci_reb="$(uci -q get gpon.global.omci_reboot || echo 0)"
+			set -- -q -m "$omci_mode" -V "$omci_hw" -E "$omci_eq" -0 "$omci_sw0" -1 "$omci_sw1"
+			[ "$(uci -q get gpon.global.led_control)" != "0" ] && set -- "$@" -L
+			[ "$omci_reb" = "1" ] && set -- "$@" -R
+			(f6600p-omcid "$@" >/dev/null 2>&1 </dev/null &)
 		fi
 		[ -w "$pdir/irq_enable" ] && echo 1 > "$pdir/irq_enable" 2>/dev/null
 		if [ "$tx_dis" = "0" ]; then
