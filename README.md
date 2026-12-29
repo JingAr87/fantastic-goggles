@@ -1,27 +1,31 @@
 # OpenWrt for ZTE ZXHN F6600P (ZTE/Sanechips ZX279128S)
 
-OpenWrt (`Linux 6.18.55`, `sanechips` target) board port, device tree, native `sysupgrade` handler, and `0x168` firmware container packer for the **ZTE ZXHN F6600P** (`HW V9.1.41`, TM / Unifi Malaysia AX3000 Wi-Fi 6 GPON ONT), configured as a Gigabit Ethernet router / AX3000 Wi-Fi 6 AP while preserving Stock firmware in the alternate flash slot for rollback.
+OpenWrt (`Linux 6.18.55`, `sanechips` target) board port, device tree, opt-in GPON/OMCI stack, native `sysupgrade` handler, and `0x168` firmware container packer for the **ZTE ZXHN F6600P** (`HW V9.1.41`, **SPI-NAND**, TM / Unifi Malaysia AX3000 Wi-Fi 6 GPON ONT), layered on top of the shared `ZX279128R/S` kernel/offload/LuCI stack in [`JingAr87/laughing-waffle`](https://github.com/JingAr87/laughing-waffle).
 
-> **Status:** **Live-verified on hardware (`v2.0.1` IDM/NPP + PPE — ~580–700 Mbps DL / ~415–440 Mbps UL on 5 GHz Wi-Fi)!** All 4 Gigabit Ethernet ports (factory MACs + hardware NAT & Wi-Fi PPE/IDM offload), dual-band `MT7916AN` AX3000 Wi-Fi 6 (`HE40` + `HE160`), **USB 2.0 + USB 3.0 SuperSpeed (`5 Gbps`)**, on-die SoC thermal sensor, all 13 front-panel LEDs, persistent `19.0 MiB` JFFS2 overlay, Stock Slot 1 rollback (`x3060z-fwslot`), and **1-click LuCI/SSH `sysupgrade`** are all verified on hardware.
+> **Status (`v2.7.1`):** **Live-verified on hardware!** All 4 Gigabit Ethernet ports (factory MACs + hardware PPE offload), dual-band `MT7916AN` AX3000 Wi-Fi 6 (`HE40` + `HE160`, **`919–942 Mbps` 1-port / `1.12–1.15 Gbps` 2-port DL, `748–757 Mbps` UL** via Mini-WED), **IPv6 hardware offload**, **WireGuard**, **live CPU overclocking (`1000–1500 MHz`)**, **experimental 6 GHz Wi-Fi 6E switcher**, **USB 2.0 + USB 3.0**, **opt-in native GPON + OMCI + bidirectional VLAN/PPPoE HW PPE offload (`~867–884 Mbps DL / ~769–811 Mbps UL`)**, on-die SoC thermal sensor, all 13 front-panel LEDs, persistent `~18.9 MiB` JFFS2 overlay, and Stock Slot 1 rollback (`x3060z-fwslot`) are verified on hardware.
 
 ![OpenWrt LuCI Status on ZTE ZXHN F6600P](images/f6600p-luci-status.png)
+
+| ZXIC Hardware Monitor (Temps, CPU OC & Mini-WED) | GPON Optics, Live O5 & Configurable OMCI (`v2.7.1`) |
+| :---: | :---: |
+| ![ZXIC Hardware Monitor Top](images/f6600p-zxic-hw-top.png) | ![ZXIC Hardware Monitor GPON & OMCI](images/f6600p-zxic-hw-gpon.png) |
 
 ---
 
 ## Hardware Support Matrix
 
-| Feature | ZTE ZXHN F6600P (HW V9.1.41) |
+| Feature | ZTE ZXHN F6600P (HW V9.1.41, **SPI-NAND Only**) |
 |---|---|
-| **SoC / RAM / Flash** | Sanechips `ZX279128S` (2× Cortex-A9 @ 1 GHz, soft-float) / 256 MiB DDR3 / 128 MiB SPI-NAND (`FORESEE F35SQB001G`) |
-| **Wi-Fi 6 Radio** | MediaTek `MT7916AN` (AX3000, PCIe0 `14c3:7906` + PCIe1 `14c3:790a`, 2.4 GHz `HE40` + 5 GHz `HE160`) |
+| **SoC / RAM / Flash** | Sanechips `ZX279128S` (2× Cortex-A9 @ 1 GHz, live OC `1000–1500 MHz`, soft-float) / 256 MiB DDR3 / **128 MiB SPI-NAND (`FORESEE F35SQB001G`)** *(parallel NAND revisions are **not supported**)* |
+| **Wi-Fi 6 Radio** | MediaTek `MT7916AN` (AX3000, dual-PCIe `14c3:7906` + `14c3:790a` Gen 2, 2.4 GHz `HE40` + 5 GHz `HE160`, experimental 6 GHz switcher) |
 | **Ethernet** | 4× integrated GbE PHYs (`LAN1` = `wan`, `LAN2..4` = `lan1..3`, MDIO `0xa..0xd`, HW PPE/IDM flow offload) |
-| **USB** | USB 2.0 (`480 Mbps`) + **USB 3.0 SuperSpeed (`5 Gbps`)** (`dwc3-generic-plat`, `xhci-hcd`, `usb-storage`, FAT32/ext4) |
-| **GPON** | Intentionally unused on OpenWrt (Stock firmware preserved in Slot 1 for rollback) |
+| **USB** | USB 2.0 (`480 Mbps`) + **USB 3.0 SuperSpeed (`5 Gbps`)** (`dwc3-generic-plat`, `xhci-hcd`, `usb-storage`, `usb-net`, FAT32/ext4) |
+| **GPON** | **Opt-in** (`enabled=0`, `tx_disable=1` by default) — `zx279128s-gpon` MAC, `f6600p-bob` (`GN25L95` cal + DDM), `f6600p-omcid` (ITU-T G.988 baseline OMCI, configurable `SFU ME 11` / `HGU ME 329 VEIP`, `ME 256`/`257`/`7`, optional `OMCI_REBOOT`), PON/LOS LEDs, and **bidirectional VLAN + PPPoE HW PPE offload** |
 | **Bootloader** | `U-Boot V9.1.10P10N9` (**Non-Secure Boot**, `0x168` CRC32 container + JFFS2 `/0uImage`) |
 | **OpenWrt Flash Slot** | **Slot 0** (`kernel1` @ `0x01a00000`, 32 MiB) — **Stock Slot 1 (`kernel2` @ `0x03a00000`) preserved!** |
-| **Writable Overlay** | `19.0 MiB` JFFS2 (`rootfs_data`) |
-| **LuCI `sysupgrade`** | Supported & verified (preserves settings, no TFTP needed after initial install) |
-| **SoC & Wi-Fi Thermal** | Live SoC temp (`/sys/class/thermal/thermal_zone0/temp`, `temp@94100034`) + `MT7916AN` `hwmon` |
+| **Writable Overlay** | `~18.9 MiB` JFFS2 (`rootfs_data`) |
+| **LuCI `sysupgrade`** | Supported (no TFTP needed after initial install) — **back up `/etc/config/*` first** *(see Known Notes below)* |
+| **Thermal / Monitor** | Live SoC temp (`temp@94100034`) + `MT7916AN` `hwmon` + **Status → ZXIC Hardware** (`zxic_hw`: temps chart, CPU/IRQ, Mini-WED counters, CPU OC, 5G/6G switcher, GPON/OMCI controls, dual-slot switcher) |
 | **LEDs & Buttons** | All 13 front-panel cutouts (14 LED entries) + polled Reset, WPS, and WLAN buttons verified |
 
 ---
@@ -49,7 +53,7 @@ OpenWrt (`Linux 6.18.55`, `sanechips` target) board port, device tree, native `s
 
 ## Flashing Guide
 
-> **Warning:** Flashing third-party firmware carries inherent risk. Verify your hardware revision (`ZXHN F6600P`, `Non-Secure U-Boot`) and back up your flash first. Installing OpenWrt writes **Slot 0 (`kernel1` @ `0x01a00000`)** and leaves **U-Boot (`mtd0`)** and **Stock Slot 1 (`kernel2` @ `0x03a00000`)** untouched.
+> **Warning:** This port is strictly for **SPI-NAND (`FORESEE F35SQB001G`, 128 MiB)** F6600P hardware with **Non-Secure U-Boot**. Parallel NAND F6600P revisions are **not supported** (tracked in [issue #1](../../issues/1)). Flashing third-party firmware carries inherent risk — back up your flash first. Installing OpenWrt writes **Slot 0 (`kernel1` @ `0x01a00000`)** and leaves **U-Boot (`mtd0`)** and **Stock Slot 1 (`kernel2` @ `0x03a00000`)** untouched.
 >
 > **Power Supply Note:** Use a solid **12 V / ≥2 A** power adapter. Undersized 12 V supplies can cause brownout resets (and transient `Boot NAND / no nand! ERR!!!` boot-strap misreads) during `MT7916AN` 5 GHz TX spikes.
 
@@ -61,7 +65,8 @@ Disassembling stage-2 `U-Boot V9.1.10P10N9` (`TftpHandler` @ `0x4602b380`) revea
 
 Because **Secure Boot is OFF** (`non secure boot` / `non secure uboot`, zero RSA keys in SPL/U-Boot), there are **two initial installation paths**:
 
-### 1. First-Time Install — Option A: Reset-Button TFTP Recovery (Recommended, No Hardware Tools)
+### 1. First-Time Install
+**Option A: Reset-Button TFTP Recovery (Recommended, No Hardware Tools)**
 1. Download `openwrt-sanechips-generic-zte_zxhn-f6600p-squashfs-factory.bin` from [Releases](../../releases), verify its SHA256 against `SHA256SUMS.txt`, and rename it to **`upgrade.bin`**.
 2. Assign static IP **`192.168.1.100/24`** (gateway `192.168.1.1`) to your PC's Ethernet adapter and connect it to **LAN1**.
 3. Run `zte_tftp_server.py` from [JingAr87/refactored-octo-waffle](https://github.com/JingAr87/refactored-octo-waffle) (sends the required `user`/`pass` OACK tokens for `root`/`root`):
@@ -70,9 +75,8 @@ Because **Secure Boot is OFF** (`non secure boot` / `non secure uboot`, zero RSA
    ```
 4. Power on the F6600P while holding the **Reset** button for **~6 seconds** until the TFTP transfer begins (`~13 MB/s`). Release Reset and wait ~60–90 seconds for U-Boot to flash Slot 0 and reboot into OpenWrt.
 
-### 1. First-Time Install — Option B: External SPI-NAND Programmer (Offline Fallback)
-If you do not have ZTE's TFTP OACK credentials, you can flash the SPI-NAND (`FORESEE F35SQB001G`, 3.3 V, WSON-8) directly with an external SPI-NAND programmer (e.g., XGecu T48 / RT809F / CH341A-style):
-1. Back up the full 128 MiB SPI-NAND dump first.
+**Option B: External SPI-NAND Programmer (Offline Fallback)**
+1. Back up the full 128 MiB SPI-NAND dump first (`FORESEE F35SQB001G`, 3.3 V, WSON-8).
 2. Write `openwrt-sanechips-generic-zte_zxhn-f6600p-squashfs-factory.bin` to **`kernel1` (`0x01a00000`)**, leaving `u-boot` (`0x00000000`) and Stock `kernel2` (`0x03a00000`) untouched.
 
 ### 2. First Boot Setup
@@ -80,13 +84,12 @@ If you do not have ZTE's TFTP OACK credentials, you can flash the SPI-NAND (`FOR
 2. **Immediately** set a root password (**System → Administration**) and WPA2/WPA3 Wi-Fi passwords (**Network → Wireless**).
 
 ### 3. Future OpenWrt Upgrades (1-Click LuCI `sysupgrade`)
-Once OpenWrt is running, TFTP and UART are no longer needed:
-1. Download `openwrt-sanechips-generic-zte_zxhn-f6600p-squashfs-sysupgrade.bin`.
-2. In LuCI, go to **System → Backup / Flash Firmware → Flash new firmware image**.
-3. Upload `*-squashfs-sysupgrade.bin`, keep **Keep settings and retain the current configuration** checked, and click **Continue**.
+1. **Back up your config first** (**System → Backup / Flash Firmware → Generate archive** or save `/etc/config/*`).
+2. Download `openwrt-sanechips-generic-zte_zxhn-f6600p-squashfs-sysupgrade.bin`.
+3. In LuCI, go to **System → Backup / Flash Firmware → Flash new firmware image**, upload `*-squashfs-sysupgrade.bin`, and click **Continue**.
 
 ### 4. Rolling Back to Stock Firmware (Slot 1)
-Because Stock firmware remains untouched in Slot 1 (`kernel2` @ `0x03a00000`), you can inspect or switch slots over SSH without reflashing:
+Because Stock firmware remains untouched in Slot 1 (`kernel2` @ `0x03a00000`), you can inspect or switch slots over SSH (or from **Status → ZXIC Hardware**) without reflashing:
 ```sh
 x3060z-fwslot status    # Inspect active BootImageNum and both slots
 ```
@@ -94,10 +97,32 @@ To boot Stock Slot 1 (`BootImageNum=0x00000001`), switch the active slot in `oth
 
 ---
 
+## Opt-In GPON & OMCI Quick-Start (`v2.6.0`–`v2.7.1`)
+
+GPON is **disabled by default** (`gpon.global.enabled=0`, `tx_disable=1`, kernel modules not autoloaded) so the laser never fires accidentally on boot, reboot, or crash. It has been bench-verified alongside two other ONUs on a shared F7607P splitter (**0 `ROGUE` alarms**, **0 `SDi`**, **0% neighbor packet loss**, clean `O5 Working`).
+
+Configure everything under **LuCI → Status → ZXIC Hardware** or via UCI (`gpon.global`):
+- **`gpon_sn`** (`auto` reads `/tagparam/paramtag`, or a custom 4-char ASCII Vendor ID + 8 hex chars such as `ZTEGxxxxxxxx` / `HWTCxxxxxxxx`)
+- **`ploam_pwd`** (ASCII ≤10 chars or hex SLID)
+- **`omci_mode`**:
+  - `sfu` (default) — `ME 11` (`PPTP ETH UNI` `0x0101`–`0x0104`, covers TM Unifi `0x0101` & Maxis HSBB `0x0102`)
+  - `hgu` — `ME 329` (`VEIP` `0x0101`) for HGU/router lines
+- **`omci_hw_ver`** (`ME 256 ONU-G` Version, default `V9.1.10`)
+- **`omci_equip_id`** (`ME 257 ONU2-G` Equipment ID, default `F6600P`)
+- **`omci_sw_ver0` / `omci_sw_ver1`** (`ME 7 Software Image` banks 0 & 1, default `V9.1.10`)
+- **`omci_reboot`**: `0` (default, ACK & ignore `OMCI_REBOOT`) / `1` (ACK, wait 1 s, then reboot)
+- **PPPoE Hardware Offload (`fw4` note):** To offload `pppoe-gpon_wan` over `pon0.500` / `pon0.621` through the hardware PPE, add an unmanaged `proto='none'` interface on `pon0` assigned to the `wan` firewall zone so `flowtable ft` resolves `pppoe-gpon_wan → pon0.500 → pon0`.
+
+---
+
 ## Known Notes
-- **Hardware Acceleration & `v2.0.1` IDM/NPP + PPE Wi-Fi Offload:** Built on the same `v2.0.1` `ZX279128S` kernel stack as [D-Link DIR-X1860Z / DIR-X3060Z](https://github.com/JingAr87/laughing-waffle): Integrated DMA (`0x921c8000`, `GIC_SPI 38`) exposes `phy0-ap*` / `phy1-ap*` (`bp6`, `bp7`) directly to the hardware Packet Processor (`PPE`) with `page_pool` zero-copy recycling and a minimal pre-GRO hook in `mt76_rx_complete()`. Uses stock `ZX279128S` `SMCT` (`11/11/128`), `UOPC` empty-resume (`0x1d8000 |= 8`), `0x380028 = 0x01070104`, and `0x3a0028 = 1600` (`wifi_mac_len`). Verified live over Gigabit WAN ↔ 5 GHz Wi-Fi (`iperf3 -P 4`): **476 Mbps avg / 589 Mbps peak DL & 440 Mbps UL (`HE80`)**, and **579–700 Mbps DL & 414 Mbps UL (`HE160`, Intel AX210)** with `0` drops and `0` resets (3.8×–4.5× faster DL than pre-IDM `153 Mbps`; Stock `V9.1.10P2N7` achieves `940 Mbps` single-port DL / `902 Mbps` UL via proprietary `mt_wifi` + `wfwd.ko`).
+- **Hardware Acceleration (`v2.2`–`v2.7.1`, Mini-WED + PPE):** Built on the shared `ZX279128S` stack in [`JingAr87/laughing-waffle`](https://github.com/JingAr87/laughing-waffle): Integrated DMA (`0x921c8000`, `GIC_SPI 38`), `page_pool` zero-copy recycling, stock `SMCT` (`11/11/128`), `UOPC` empty-resume, TM RED shared-buffer init (`0` drops), and zero-skb DL/UL Mini-WED hooks (`004`–`007`).
+  - **Wi-Fi ↔ GbE (Mini-WED, open & WPA3-SAE):** **`919–942 Mbps`** 1-port DL, **`1.12–1.15 Gbps`** 2-port DL (~51% CPU), **`748–757 Mbps`** UL (`931 Mbps` peak, ~52% idle), **`664 Mbps`** HE80 UL, `0` drops / `0` leaks across 5.2M+ packets *(matching/exceeding Stock `V9.1.10P2N7`'s `940 Mbps` DL / `902 Mbps` UL baseline)*.
+  - **GPON VLAN 500 + PPPoE (`v2.7.0`, IPv4 NAT + IPv6 routing):** **`867–884 Mbps`** DL / **`769–811 Mbps`** UL (~99.8% pure HW PPE offload, saturating the 1G OLT uplink at 1492 MTU).
+- **`sysupgrade` Config Preservation Caveat:** Currently `sysupgrade` on F6600P may wipe `/etc/config` across NAND slot upgrades. Always back up `/etc/config/*` (or use LuCI backup archive) before upgrading until `platform.sh` overlay preservation is fixed.
 - **Deferred Wi-Fi Startup (~60 s):** `mt7915e` is bound after early boot (`S95`) so SSH/LuCI always come up first. `11-mt76-caldata` automatically extracts `/wlan/caldata` (`196,608 B`) from `mtd8` (`wlan`) to `/lib/firmware/mediatek/mt7916_eeprom.bin`.
 - **Chassis Port Mapping:** Physical **LAN1** → `wan` (`phy 0x0a`, factory WAN MAC from `/tagparam/paramtag` `+0x6e`), **LAN2 / LAN3 / LAN4** → `lan1 / lan2 / lan3` (`phy 0x0b..0x0d`, factory LAN MAC `+0x62`).
+- **Firmware Packing & USB Fixes:** `pack_f6600p.py` passes `-m none` to `mkfs.jffs2` to prevent U-Boot LZO rejection, and DWC3 USB host quirks + `usb-net` / `dwc3-generic-plat` are enabled.
 - **On-Die SoC Thermal Sensor:** `temp@94100034` (`zxic,tempsensor`) exposes live SoC temperature at `/sys/class/thermal/thermal_zone0/temp` alongside `mt7915_phy0`/`phy1` in `/sys/class/hwmon/`.
 
 ---
@@ -105,10 +130,11 @@ To boot Stock Slot 1 (`BootImageNum=0x00000001`), switch the active slot in `oth
 ## Repository Layout
 - [`port/`](port/) — OpenWrt `sanechips` board overlay:
   - [`port/dts/zx279128s-zte-f6600p.dts`](port/dts/zx279128s-zte-f6600p.dts) — Verified Device Tree (Ethernet PHYs, `GIC_SPI 38` IDM IRQ, `MT7916AN` PCIe, USB 3.0 `dwc3`, 14 LEDs, polled buttons, SPI-NAND layout, thermal sensor).
-  - [`port/pack_f6600p.py`](port/pack_f6600p.py) — Standalone `0x168` slot-header packer & verifier (`360/360` byte-exact self-test against stock `kernel1`/`kernel2`).
+  - [`port/gpon/`](port/gpon/) — `f6600p-bob.c` (`GN25L95` BoB cal loader & DDM CLI) and `f6600p-omcid.c` (configurable ITU-T G.988 baseline OMCI daemon).
+  - [`port/pack_f6600p.py`](port/pack_f6600p.py) — Standalone `0x168` slot-header packer & verifier (`360/360` byte-exact self-test against stock `kernel1`/`kernel2`, `-m none` JFFS2).
   - [`port/image/Makefile.f6600p`](port/image/Makefile.f6600p) — OpenWrt `target/linux/sanechips/image/Makefile` device stanza.
-  - [`port/base-files/`](port/base-files/) — Calibration loader (`11-mt76-caldata`), factory MAC loader (`02_network`), LED triggers (`01_leds`), native `sysupgrade` (`lib/upgrade/platform.sh`), and slot inspector (`x3060z-fwslot`).
-- [`images/`](images/) — EXIF-stripped hardware PCB photos, labeled UART pinout, and LuCI status screenshot.
+  - [`port/base-files/`](port/base-files/) — Calibration loader (`11-mt76-caldata`), factory MAC loader (`02_network`), LED triggers (`01_leds`), opt-in GPON config/init (`etc/config/gpon`, `etc/init.d/gpon`), native `sysupgrade` (`lib/upgrade/platform.sh`), and slot inspector (`x3060z-fwslot`).
+- [`images/`](images/) — EXIF-stripped hardware PCB photos, labeled UART pinout, LuCI Status & `zxic_hw` screenshots.
 - [`STAGE1_2_REPORT.md`](STAGE1_2_REPORT.md) — SPI-NAND partition inventory & Non-Secure U-Boot verification.
 - [`PROJECT_FINDINGS_F6600P.md`](PROJECT_FINDINGS_F6600P.md) — Offline hardware, partition, GPIO/LED, and `0x168` slot-header reverse-engineering.
 - [`BRINGUP_LOG_F6600P.md`](BRINGUP_LOG_F6600P.md) — UART pinout, stage-2 U-Boot disassembly, TFTP OACK auth root cause, and live bring-up log.
