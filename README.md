@@ -2,7 +2,7 @@
 
 OpenWrt (`Linux 6.18.55`, `sanechips` target) board port, device tree, opt-in GPON/OMCI stack, native `sysupgrade` handler, and `0x168` firmware container packer for the **ZTE ZXHN F6600P** (`HW V9.1.41`, **SPI-NAND**, TM / Unifi Malaysia AX3000 Wi-Fi 6 GPON ONT), layered on top of the shared `ZX279128R/S` kernel/offload/LuCI stack in [`JingAr87/laughing-waffle`](https://github.com/JingAr87/laughing-waffle).
 
-> **Status (`v2.7.1`):** **Live-verified on hardware!** All 4 Gigabit Ethernet ports (factory MACs + hardware PPE offload), dual-band `MT7916AN` AX3000 Wi-Fi 6 (`HE40` + `HE160`, **`919–942 Mbps` 1-port / `1.12–1.15 Gbps` 2-port DL, `748–757 Mbps` UL** via Mini-WED), **IPv6 hardware offload**, **WireGuard**, **live CPU overclocking (`1000–1500 MHz`)**, **experimental 6 GHz Wi-Fi 6E switcher**, **USB 2.0 + USB 3.0**, **opt-in native GPON + OMCI + bidirectional VLAN/PPPoE HW PPE offload (`~867–884 Mbps DL / ~769–811 Mbps UL`)**, on-die SoC thermal sensor, all 13 front-panel LEDs, persistent `~18.9 MiB` JFFS2 overlay, and Stock Slot 1 rollback (`x3060z-fwslot`) are verified on hardware.
+> **Status (`v2.7.3`):** **Live-verified on hardware!** All 4 Gigabit Ethernet ports (factory MACs + hardware PPE offload), dual-band `MT7916AN` AX3000 Wi-Fi 6 (`HE40` + `HE160`, **`1.7 Gbps` avg / `1.8 Gbps` peak DL, `950–1000 Mbps` UL (`1.1 Gbps` peak)** via Mini-WED), **IPv6 hardware offload**, **WireGuard**, **live CPU overclocking (`1000–1500 MHz`)**, **experimental 6 GHz Wi-Fi 6E switcher**, **USB 2.0 + USB 3.0**, **opt-in native GPON + OMCI + bidirectional VLAN/PPPoE HW PPE offload (`2.0 Gbps DL / 1.2 Gbps UL` at `~0%` CPU) + ASIC DSCP → PON priority queue QoS**, on-die SoC thermal sensor, all 13 front-panel LEDs, persistent `~18.9 MiB` JFFS2 overlay, **config-preserving LuCI `sysupgrade`**, and Stock Slot 1 rollback (`x3060z-fwslot`) are verified on hardware.
 
 ![OpenWrt LuCI Status on ZTE ZXHN F6600P](images/f6600p-luci-status.png)
 
@@ -20,11 +20,11 @@ OpenWrt (`Linux 6.18.55`, `sanechips` target) board port, device tree, opt-in GP
 | **Wi-Fi 6 Radio** | MediaTek `MT7916AN` (AX3000, dual-PCIe `14c3:7906` + `14c3:790a` Gen 2, 2.4 GHz `HE40` + 5 GHz `HE160`, experimental 6 GHz switcher) |
 | **Ethernet** | 4× integrated GbE PHYs (`LAN1` = `wan`, `LAN2..4` = `lan1..3`, MDIO `0xa..0xd`, HW PPE/IDM flow offload) |
 | **USB** | USB 2.0 (`480 Mbps`) + **USB 3.0 SuperSpeed (`5 Gbps`)** (`dwc3-generic-plat`, `xhci-hcd`, `usb-storage`, `usb-net`, FAT32/ext4) |
-| **GPON** | **Opt-in** (`enabled=0`, `tx_disable=1` by default) — `zx279128s-gpon` MAC, `f6600p-bob` (`GN25L95` cal + DDM), `f6600p-omcid` (ITU-T G.988 baseline OMCI, configurable `SFU ME 11` / `HGU ME 329 VEIP`, `ME 256`/`257`/`7`, optional `OMCI_REBOOT`), PON/LOS LEDs, and **bidirectional VLAN + PPPoE HW PPE offload** |
+| **GPON** | **Opt-in** (`enabled=0`, `tx_disable=1` by default) — `zx279128s-gpon` MAC, `f6600p-bob` (`GN25L95` cal + DDM), `f6600p-omcid` (ITU-T G.988 baseline OMCI, configurable `SFU ME 11` / `HGU ME 329 VEIP`, `ME 256`/`257`/`7`, optional `OMCI_REBOOT`), PON/LOS LEDs, **bidirectional VLAN + PPPoE HW PPE offload (`2.0G DL / 1.2G UL`)**, and **ASIC DSCP → T-CONT priority queue QoS** |
 | **Bootloader** | `U-Boot V9.1.10P10N9` (**Non-Secure Boot**, `0x168` CRC32 container + JFFS2 `/0uImage`) |
 | **OpenWrt Flash Slot** | **Slot 0** (`kernel1` @ `0x01a00000`, 32 MiB) — **Stock Slot 1 (`kernel2` @ `0x03a00000`) preserved!** |
 | **Writable Overlay** | `~18.9 MiB` JFFS2 (`rootfs_data`) |
-| **LuCI `sysupgrade`** | Supported (no TFTP needed after initial install) — **back up `/etc/config/*` first** *(see Known Notes below)* |
+| **LuCI `sysupgrade`** | Supported & verified (preserves settings via `JFFS2_EOF` into `rootfs_data`; no TFTP needed after initial install) |
 | **Thermal / Monitor** | Live SoC temp (`temp@94100034`) + `MT7916AN` `hwmon` + **Status → ZXIC Hardware** (`zxic_hw`: temps chart, CPU/IRQ, Mini-WED counters, CPU OC, 5G/6G switcher, GPON/OMCI controls, dual-slot switcher) |
 | **LEDs & Buttons** | All 13 front-panel cutouts (14 LED entries) + polled Reset, WPS, and WLAN buttons verified |
 
@@ -84,9 +84,8 @@ Because **Secure Boot is OFF** (`non secure boot` / `non secure uboot`, zero RSA
 2. **Immediately** set a root password (**System → Administration**) and WPA2/WPA3 Wi-Fi passwords (**Network → Wireless**).
 
 ### 3. Future OpenWrt Upgrades (1-Click LuCI `sysupgrade`)
-1. **Back up your config first** (**System → Backup / Flash Firmware → Generate archive** or save `/etc/config/*`).
-2. Download `openwrt-sanechips-generic-zte_zxhn-f6600p-squashfs-sysupgrade.bin`.
-3. In LuCI, go to **System → Backup / Flash Firmware → Flash new firmware image**, upload `*-squashfs-sysupgrade.bin`, and click **Continue**.
+1. Download `openwrt-sanechips-generic-zte_zxhn-f6600p-squashfs-sysupgrade.bin`.
+2. In LuCI, go to **System → Backup / Flash Firmware → Flash new firmware image**, upload `*-squashfs-sysupgrade.bin`, keep **Keep settings and retain the current configuration** checked *(fixed & verified in `v2.7.2`+)*, and click **Continue**.
 
 ### 4. Rolling Back to Stock Firmware (Slot 1)
 Because Stock firmware remains untouched in Slot 1 (`kernel2` @ `0x03a00000`), you can inspect or switch slots over SSH (or from **Status → ZXIC Hardware**) without reflashing:
@@ -97,7 +96,7 @@ To boot Stock Slot 1 (`BootImageNum=0x00000001`), switch the active slot in `oth
 
 ---
 
-## Opt-In GPON & OMCI Quick-Start (`v2.6.0`–`v2.7.1`)
+## Opt-In GPON & OMCI Quick-Start (`v2.6.0`–`v2.7.3`)
 
 GPON is **disabled by default** (`gpon.global.enabled=0`, `tx_disable=1`, kernel modules not autoloaded) so the laser never fires accidentally on boot, reboot, or crash. It has been bench-verified alongside two other ONUs on a shared F7607P splitter (**0 `ROGUE` alarms**, **0 `SDi`**, **0% neighbor packet loss**, clean `O5 Working`).
 
@@ -116,10 +115,11 @@ Configure everything under **LuCI → Status → ZXIC Hardware** or via UCI (`gp
 ---
 
 ## Known Notes
-- **Hardware Acceleration (`v2.2`–`v2.7.1`, Mini-WED + PPE):** Built on the shared `ZX279128S` stack in [`JingAr87/laughing-waffle`](https://github.com/JingAr87/laughing-waffle): Integrated DMA (`0x921c8000`, `GIC_SPI 38`), `page_pool` zero-copy recycling, stock `SMCT` (`11/11/128`), `UOPC` empty-resume, TM RED shared-buffer init (`0` drops), and zero-skb DL/UL Mini-WED hooks (`004`–`007`).
-  - **Wi-Fi ↔ GbE (Mini-WED, open & WPA3-SAE):** **`919–942 Mbps`** 1-port DL, **`1.12–1.15 Gbps`** 2-port DL (~51% CPU), **`748–757 Mbps`** UL (`931 Mbps` peak, ~52% idle), **`664 Mbps`** HE80 UL, `0` drops / `0` leaks across 5.2M+ packets *(matching/exceeding Stock `V9.1.10P2N7`'s `940 Mbps` DL / `902 Mbps` UL baseline)*.
-  - **GPON VLAN 500 + PPPoE (`v2.7.0`, IPv4 NAT + IPv6 routing):** **`867–884 Mbps`** DL / **`769–811 Mbps`** UL (~99.8% pure HW PPE offload, saturating the 1G OLT uplink at 1492 MTU).
-- **`sysupgrade` Config Preservation Caveat:** Currently `sysupgrade` on F6600P may wipe `/etc/config` across NAND slot upgrades. Always back up `/etc/config/*` (or use LuCI backup archive) before upgrading until `platform.sh` overlay preservation is fixed.
+- **Hardware Acceleration (`v2.2`–`v2.7.3`, Mini-WED + PPE):** Built on the shared `ZX279128S` stack in [`JingAr87/laughing-waffle`](https://github.com/JingAr87/laughing-waffle): Integrated DMA (`0x921c8000`, `GIC_SPI 38`), `page_pool` zero-copy recycling, stock `SMCT` (`11/11/128`), `UOPC` empty-resume, TM RED shared-buffer init (`0` drops), and zero-skb DL/UL Mini-WED hooks (`004`–`007`).
+  - **GPON VLAN 500 + PPPoE (`v2.7.2`+, 2.5G BRAS, IPv4 NAT + IPv6 routing):** **`2.0 Gbps` DL / `1.2 Gbps` UL** across 2× LAN clients at **`0.01` CPU load (~0% CPU)**, saturating the ITU-T G.984 `2.488G / 1.244G` GPON physical ceiling with zero BMU leaks.
+  - **Wi-Fi 6 (`HE160`) ↔ GPON (Mini-WED + PPE):** **`1.7 Gbps` avg / `1.8 Gbps` peak DL**, **`950–1000 Mbps` UL (`1.1 Gbps` peak)**, **99.7% zero-skb Mini-WED DL hit rate**, `0` drops / `0` leaks across 62M+ packets.
+  - **ASIC DSCP → PON Priority Queue QoS (`v2.7.3`):** CLA Table 9 + `ZX_CLA_W2_QID_DSCP_EN` automatically maps upstream GPON IPv4/IPv6 DSCP into 8 Strict-Priority hardware queues on `T-CONT 1` (`q0` CS1 → `q1` CS0 → `q6` EF → `q7` CS6/CS7), verified at **`892 Mbps` (`EF`) vs `78 Mbps` (`CS0`)** (~11:1 hardware preemption at ~0% CPU) for low-latency gaming/VoIP/DNS under saturated upload.
+- **`sysupgrade` Config Preservation (`v2.7.2`+):** `platform.sh` appends `JFFS2_EOF` (`0xdeadc0de`) after SquashFS when piping to `mtd -j`, so normal `sysupgrade` (with "Keep settings") preserves `/etc/config`, Dropbear keys, and root password automatically.
 - **Deferred Wi-Fi Startup (~60 s):** `mt7915e` is bound after early boot (`S95`) so SSH/LuCI always come up first. `11-mt76-caldata` automatically extracts `/wlan/caldata` (`196,608 B`) from `mtd8` (`wlan`) to `/lib/firmware/mediatek/mt7916_eeprom.bin`.
 - **Chassis Port Mapping:** Physical **LAN1** → `wan` (`phy 0x0a`, factory WAN MAC from `/tagparam/paramtag` `+0x6e`), **LAN2 / LAN3 / LAN4** → `lan1 / lan2 / lan3` (`phy 0x0b..0x0d`, factory LAN MAC `+0x62`).
 - **Firmware Packing & USB Fixes:** `pack_f6600p.py` passes `-m none` to `mkfs.jffs2` to prevent U-Boot LZO rejection, and DWC3 USB host quirks + `usb-net` / `dwc3-generic-plat` are enabled.
