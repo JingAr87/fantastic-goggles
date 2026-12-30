@@ -76,7 +76,10 @@ platform_do_upgrade() {
 		echo "f6600p-upgrade: erasing & writing rootfs ($rootfs_blocks x 128 KiB) to mtd 'rootfs'..."
 		if [ -n "$UPGRADE_BACKUP" ] && [ -f "$UPGRADE_BACKUP" ]; then
 			echo "f6600p-upgrade: preserving config backup ($UPGRADE_BACKUP) in rootfs_data..."
-			dd if="$img" bs=131072 skip=40 count="$rootfs_blocks" 2>/dev/null | \
+			# Append JFFS2_EOF (0xdeadc0de) at the eraseblock boundary right after
+			# SquashFS so mtd -j triggers mtd_replace_jffs2() into rootfs_data.
+			( dd if="$img" bs=131072 skip=40 count="$rootfs_blocks" 2>/dev/null; \
+			  printf '\xde\xad\xc0\xde' ) | \
 				mtd -j "$UPGRADE_BACKUP" -e rootfs write - rootfs
 		else
 			dd if="$img" bs=131072 skip=40 count="$rootfs_blocks" 2>/dev/null | \
